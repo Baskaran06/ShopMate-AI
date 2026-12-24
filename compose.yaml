@@ -1,0 +1,59 @@
+name: shopmate
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: shopmate
+      POSTGRES_USER: shopmate
+      POSTGRES_PASSWORD: ${SHOPMATE_DB_PASSWORD:?Set a unique SHOPMATE_DB_PASSWORD}
+    volumes:
+      - catalog:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shopmate -d shopmate"]
+      interval: 5s
+      timeout: 4s
+      retries: 25
+  embeddings:
+    image: ollama/ollama:latest
+    volumes:
+      - models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+  prepare:
+    image: ollama/ollama:latest
+    depends_on:
+      embeddings:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: http://embeddings:11434
+    command: ["pull", "all-minilm"]
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      prepare:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${SHOPMATE_DOCKER_PORT:-8081}:8080"
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      DATABASE_URL: jdbc:postgresql://db:5432/shopmate
+      DATABASE_USERNAME: shopmate
+      DATABASE_PASSWORD: ${SHOPMATE_DB_PASSWORD}
+      SHOPMATE_PASSWORD_HASH: ${SHOPMATE_PASSWORD_HASH:-}
+      SHOPMATE_VECTOR_STORE: pgvector
+      SHOPMATE_PGVECTOR_ENABLED: "true"
+      AI_EMBEDDING_PROVIDER: ollama
+      OLLAMA_BASE_URL: http://embeddings:11434
+      AI_PROVIDER: ${AI_PROVIDER:-none}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      GOOGLE_CHAT_MODEL: ${GOOGLE_CHAT_MODEL:-gemini-flash-lite-latest}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+volumes:
+  catalog:
+  models:
